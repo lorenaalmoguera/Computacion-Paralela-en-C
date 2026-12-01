@@ -162,6 +162,18 @@ for (int i = 0; i < 2000000; ++i) {
 
 ![Cinco pasos de la suma de vectores: la CPU reserva, solicita las copias y lanza el kernel; la GPU calcula. Acelerar compensa si el ahorro de cómputo supera el coste de reservar, copiar y lanzar.](figuras_1_diciembre/flujo_cuda_y_coste.png)
 
+### Alternancia entre código secuencial y kernels paralelos
+
+![El host ejecuta código secuencial, lanza un primer kernel paralelo en la GPU, continúa con otro tramo secuencial cuando está disponible el resultado y lanza un segundo kernel paralelo.](figuras_1_diciembre/alternancia_cpu_gpu.png)
+
+El diagrama muestra un caso en el que el segundo tramo de CPU depende del primer kernel. El lanzamiento del kernel es asíncrono. Si hay trabajo independiente, la CPU puede realizarlo mientras la GPU calcula.
+
+### Del software al hardware · Jerarquía CUDA y warps
+
+![La rejilla se ejecuta en la GPU, cada bloque se asigna a un SM y el SM ejecuta las instrucciones de los hilos por warps de 32.](figuras_1_diciembre/jerarquia_y_warp.png)
+
+Un **warp** agrupa 32 hilos del mismo bloque. El planificador del SM selecciona warps listos y emite una instrucción común para los hilos activos de cada warp, según el modelo **SIMT**. Si los hilos toman ramas distintas, cada rama se ejecuta con el subconjunto que le corresponde. Por ejemplo, un bloque unidimensional de 64 hilos se divide en dos warps, con los índices 0–31 y 32–63. Las unidades aritméticas del SM se reutilizan para ejecutar instrucciones de distintos warps. [Warps y SIMT en la guía de NVIDIA](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html#warps-and-simt)
+
 ## Indicaciones del profesor
 
 - Héctor señaló que, a estas alturas, deberíamos saber implementar la suma de dos vectores tanto en MPI como en OpenMP.
