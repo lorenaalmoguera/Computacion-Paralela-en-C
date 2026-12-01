@@ -8,7 +8,7 @@ La GPU actúa como acelerador para tareas que pueden repartir su trabajo entre m
 
 ### Memoria compartida y memoria global
 
-Cada SM dispone de **memoria compartida** de baja latencia. Cuando un bloque la utiliza, recibe una región propia que sus hilos pueden usar para intercambiar datos y reutilizar valores. Por ejemplo, al procesar una tesela de una matriz, los hilos pueden cargar sus datos desde la memoria global y reutilizarlos varias veces desde la memoria compartida. Los hilos de todos los bloques pueden acceder a la **memoria global** de la GPU. [Guía de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html)
+Cada SM dispone de **memoria compartida** de baja latencia. Cuando un bloque la utiliza, recibe una región propia que sus hilos pueden usar para intercambiar datos y reutilizar valores. Por ejemplo, al procesar una tesela de una matriz, los hilos pueden cargar sus datos desde la memoria global y reutilizarlos varias veces desde la memoria compartida. Si unos hilos van a leer valores que han escrito otros, el bloque puede usar una barrera como `__syncthreads()` entre las escrituras y las lecturas. Los hilos de todos los bloques pueden acceder a la **memoria global** de la GPU. [Guía de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html)
 
 ![Dos multiprocesadores con memoria compartida por bloque y una memoria global accesible desde ambos.](figuras_1_diciembre/sm_memoria.png)
 
@@ -27,7 +27,7 @@ En el ejemplo de una GPU discreta con copias explícitas, el flujo es el siguien
 
 ![La CPU copia V1 y V2 a la GPU, lanza el kernel y recupera V3 una vez calculado.](figuras_1_diciembre/flujo_host_device.png)
 
-El lanzamiento del kernel es asíncrono respecto al hilo del host. La CPU puede continuar con otras tareas mientras la GPU calcula. Las copias y el cómputo también pueden solaparse cuando las dependencias, la configuración y el hardware lo permiten. Como en MPI con las comunicaciones no bloqueantes, el programa debe respetar las dependencias y esperar a que los datos estén disponibles antes de usarlos. El coste de las transferencias puede limitar la aceleración, en especial cuando hay poco cálculo por cada dato transferido. [Guía de ejecución asíncrona de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
+Si las copias y el lanzamiento se encolan en el mismo *stream*, CUDA respeta ese orden. El lanzamiento del kernel es asíncrono respecto al hilo del host. La CPU puede continuar con otras tareas mientras la GPU calcula. Las copias y el cómputo también pueden solaparse cuando las dependencias, la configuración y el hardware lo permiten. Como en MPI con las comunicaciones no bloqueantes, el programa debe respetar las dependencias y esperar a que los datos estén disponibles antes de usarlos. El coste de las transferencias puede limitar la aceleración, en especial cuando hay poco cálculo por cada dato transferido. [Guía de ejecución asíncrona de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
 
 ## Ejemplo · Suma de dos vectores
 
@@ -74,30 +74,83 @@ add<<<bloques, hilosPorBloque>>>(d_V3, d_V2, d_V1, N);
 
 Los hilos CUDA son unidades lógicas de trabajo y los núcleos son recursos físicos. En este ejemplo, los 20 millones de hilos corresponden a los elementos del vector. La GPU va asignando los bloques a los SM conforme hay recursos disponibles, por lo que un mismo SM puede ejecutar muchos bloques a lo largo del lanzamiento. [Modelo de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)
 
+Cuando hay más bloques que los que pueden residir simultáneamente en los SM, los bloques pendientes se van ejecutando conforme se liberan recursos. Un mismo SM puede tener varios bloques activos a la vez. A diferencia de una región paralela de OpenMP, en este lanzamiento de CUDA se define de forma explícita cómo se agrupan los hilos en bloques y la GPU se encarga de asignarlos a los SM.
 
-Cada bloque es ejecutado en un SM. El número de BLOQUES es al menos de miles o decenas de miles de bloques, y cada bloque debe ir en un multiprocesador. Se van a ejecutar varios bloques en cada multiprocesador. Aquí hay algo de secuencialización. Cuando nosotros estabamos en OpenMP, generabamos regiones paralelas y procesabamos dentro de ellas. Aquí, lo que tenemos es que cada multiprocesador gestionará bloque de hilos. Con lo cual, vamos a secuancializar la ejecución de los bloques / hilos. 
+Dentro de cada SM, los hilos se agrupan en **warps** de 32 hilos. El SM puede alternar entre warps listos para ejecutar instrucciones. Así, los núcleos CUDA se reutilizan a lo largo del lanzamiento y un hilo puede avanzar sin tener un núcleo físico reservado durante toda la ejecución.
 
-Lo que tenemos claro es que cada hilo se va a ejecutar en un solo cuda core. Esto seguro, en un cuda core no voy a tener dos hilos a la vez, ahora, un día después otro, después otro y después otro, eso si. Se secuencializa. Vmoas a tener mas hilos que bloques, y vamos a tener mas bloques que cudacores.
+#### Tamaño de la rejilla y del bloque
+
+En una rejilla unidimensional, el número total de hilos lanzados es el producto del número de bloques por el número de hilos de cada bloque. Para lanzar exactamente **20.000.000 de hilos**, dos configuraciones posibles son 40.000 bloques de 500 hilos y 20.000 bloques de 1.000 hilos, siempre que la GPU y el kernel admitan esas dimensiones.
+
+La GPU impone límites al número de bloques por dimensión de la rejilla, al número de hilos por dimensión del bloque y al número total de hilos por bloque. Como referencia, muchas GPU CUDA admiten hasta 1.024 hilos por bloque. El tamaño de la rejilla determina cuántos hilos lanza el kernel. La capacidad de los SM y los recursos que usa el kernel determinan cuántos hilos pueden estar activos a la vez.
+
+Para aprovechar la GPU conviene lanzar suficientes bloques para repartir el trabajo entre los SM y mantener suficientes warps activos para que el SM pueda avanzar con otros mientras alguno espera, por ejemplo, a que termine un acceso a memoria. El tamaño de bloque y los registros y la memoria compartida que usa el kernel influyen en cuántos bloques pueden residir a la vez en un SM. [Guía de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html)
+
+## Arquitectura de memoria de la GPU
+
+En el modelo con copias explícitas, el programa del host solicita las transferencias entre la memoria de la CPU y la de la GPU. El enlace depende del equipo. En el ejemplo anterior se usa PCIe. En sistemas compatibles, NVLink también puede conectar dispositivos, y NVSwitch permite interconectar varias GPU mediante NVLink.
+
+| Espacio o modo de acceso | Uso en el kernel | Ejemplo |
+| --- | --- | --- |
+| **Memoria global** | Los hilos de todos los bloques pueden leer y escribir en ella. | El kernel de suma lee `V1` y `V2` y escribe `V3`. En el ejemplo, el host usa copias explícitas para intercambiar esos vectores con la GPU. |
+| **Memoria constante** | El kernel puede leerla. El host puede cargar o actualizar su contenido mediante `cudaMemcpyToSymbol`. | La caché de constantes resulta especialmente útil si los hilos de un warp consultan la misma dirección. |
+| **Acceso mediante texturas** | Las consultas a través de un objeto de textura son de solo lectura y usan una caché optimizada para la localidad espacial. | Los hilos pueden consultar píxeles cercanos al procesar una imagen. El objeto de textura referencia un recurso de memoria que el host configura. |
+
+La memoria compartida tiene otro alcance. Los hilos de un mismo bloque la usan durante la ejecución del kernel, por ejemplo, para guardar temporalmente datos que van a reutilizar. [Guía de buenas prácticas de CUDA](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/#device-memory-spaces)
+
+### Diagrama de acceso a memoria
+
+El esquema representa una GPU discreta con copias explícitas. **L** significa lectura y **E** significa escritura. Las flechas desde el host representan operaciones solicitadas mediante la API de CUDA.
+
+```mermaid
+flowchart LR
+    subgraph H["Host · CPU"]
+        CPU["Programa del host y sus datos en RAM"]
+    end
+
+    subgraph D["Device · GPU"]
+        direction TB
+        G["Global"]
+        C["Constante"]
+        T["Recurso vinculado a una textura"]
+        K["Hilos del kernel"]
+        S["Compartida · una región por bloque"]
+        R["Registros y memoria local · privados de cada hilo"]
+
+        K -->|"L/E · todos los hilos"| G
+        K -->|"L · todos los hilos"| C
+        K -->|"L · mediante el objeto de textura"| T
+        K -->|"L/E · hilos del mismo bloque"| S
+        K -->|"L/E · solo el hilo propietario"| R
+    end
+
+    CPU -->|"Copias en ambos sentidos · cudaMemcpy"| G
+    CPU -->|"Copia hacia o desde el símbolo"| C
+    CPU -->|"Prepara el recurso y crea el objeto"| T
+```
+
+### Alcance y tiempo de vida
+
+**Scope** indica qué hilos pueden acceder al mismo dato. **Lifetime** indica cuánto tiempo existe ese dato o recurso. La columna **Access** describe los permisos del kernel. **Location** y **Cached** se refieren a la ubicación y la caché en la GPU.
+
+| Memory | Location | Cached | Access | Scope | Lifetime |
+| --- | --- | --- | --- | --- | --- |
+| Register | En el chip, en el SM | No aplica | L/E | Hilo propietario | Mientras se ejecuta el hilo |
+| Local | Fuera del chip, en memoria del dispositivo | Sí, según la arquitectura | L/E | Hilo propietario | Mientras se ejecuta el hilo |
+| Shared | En el chip, en el SM | No aplica | L/E | Hilos del mismo bloque | Mientras se ejecuta el bloque |
+| Global | Fuera del chip, en memoria del dispositivo | Sí, según la arquitectura y el tipo de acceso | L/E | Hilos con acceso a la asignación | Hasta que se libera la asignación o se destruye el contexto |
+| Constant | Memoria del dispositivo con caché en el chip | Sí, caché de constantes | L | Todos los hilos de la rejilla que pueden referenciar el símbolo | Vida del contexto CUDA en CUDA C++ |
+| Texture | Normalmente en memoria del dispositivo, según el recurso vinculado | Sí, caché de texturas | L mediante el objeto de textura | Hilos con acceso al objeto | Mientras el objeto y el recurso vinculado sigan siendo válidos |
+
+La memoria local es privada por su **alcance**, aunque sus datos residan fuera del chip. La memoria global, los símbolos constantes y los recursos de textura pueden reutilizarse en varios lanzamientos si siguen vigentes. [Espacios de memoria del dispositivo](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/#device-memory-spaces) · [Alcance y duración en CUDA C++](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html#gpu-device-memory-spaces)
 
 
-# Ejemplo
+La unidad encargada de realizas las transferencias de memoria entre DEVICE y HOST es el HOST. El que hace las reservas de memoria en el device es el HOST. 
 
-20.000.000 hilos = N bloques x M hilos
-
-N = 40.000 y M = 500
-N = 20.000 y M = 1000
-
-Cumplir reglas que dependen de cada GPU:
-* número máximo de bloques
-* número máximo de hilos por bloque
-* número máximo de hilos en la GPU
-
-y otra regñlas que veremos más adelante.
-
-IMPORTANTE: para obtener buenos resultados computacionales las GPUs necesitan estar ocupadas, es decir, ejecutar un número mínimo de hilos por bloque y de número de bloques.
+El HOST por tanto dispondrá (en variables de HOST) de los punteros de memoria reservados tanto en memoria de DEVICE como en memoria de HOST. Los punteros de memoria del DEVICE deberán comunicarse al DEVICE, para indicarle los datos con los que debe trabajar al ejecutar un kernel. Tenemos dos espacios de memoria gestionados por el host. Uno ene l host que lo hemos reservado con un malloc, otro en el device que lo hemos reservado con un CUDA malloc, por lo tanto en el host tendremos esos punteros, que algorítmicamente, a pesar de que apunten a dos distintos espacios de memoria, serán el mismo dato. Entonces, cuando el host reserva memoria en el device, y después lanzamos un kernel le pasamos el puntero de device, porque el device NO SABE donde tiene que empezar. Esa información la gestiona y la tiene el host.
 
 
-
+CUDA proporcionará las herramientas para reservar, transferir y liberar memoria del DEVICE.
 ## Indicaciones del profesor
 
 - Héctor señaló que, a estas alturas, deberíamos saber implementar la suma de dos vectores tanto en MPI como en OpenMP.
