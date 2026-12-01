@@ -1,62 +1,82 @@
-La arquitectura de la gpu está dividida en multiprocesadores. y esto va a afectar al modelo de ejecución que vamos a ver hoy.
-esa arquitectura interna de las gpus se va manteniendo en las diferentes familias que van incrementando las prestaciones.
+# CUDA · Arquitectura y modelo de ejecución
 
-la gpu se comporta como un "coprocesador" (acelerador) que recibe órdenes
-no podemos acelerar una funcionalidad, sin previamente haber transferido datos
+## Arquitectura de la GPU
 
-rt cores (ray tracing)
+Una GPU reúne varios **multiprocesadores de flujo** (*Streaming Multiprocessors*, SM). Cada bloque de hilos se asigna a un SM. Esta organización básica se mantiene entre distintas generaciones de GPU, aunque cambian el número de SM y los recursos de cada uno.
 
-no todas las gpus son de procesamiento grafico. actualmente si tu tienes 4 tarjetas graficas conectadas a una cpu sin salida grafica evidentemente no se van a dedicar al procesamiento grafico. tambien existe la utilizacion termica de las tarjetas graficas. la salvajada que consumen está direccionado al acondicionamiento térmico. el acondicionamiento termico de las gpus es necesario (buen ventilamiento). las tarjetas graficas tienen acondicionamiento termico pasivo. con ventilacion o sin ventilacion.
+La GPU actúa como acelerador para tareas que pueden repartir su trabajo entre muchos hilos. Puede dedicarse a gráficos o a cómputo general sin tener una pantalla conectada. Algunas GPU incorporan unidades especializadas, como los **RT Cores** para el trazado de rayos. La refrigeración de una tarjeta puede ser pasiva, mediante un disipador, o activa, por ejemplo, con ventiladores.
 
-la memoria compartida que existe en todos los multiprocesadores es relevante para (no sé que ha dicho aquí, rellénalo gpt con lo que es)
+### Memoria compartida y memoria global
 
+Cada SM dispone de **memoria compartida** de baja latencia. Cuando un bloque la utiliza, recibe una región propia que sus hilos pueden usar para intercambiar datos y reutilizar valores. Por ejemplo, al procesar una tesela de una matriz, los hilos pueden cargar sus datos desde la memoria global y reutilizarlos varias veces desde la memoria compartida. Los hilos de todos los bloques pueden acceder a la **memoria global** de la GPU. [Guía de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html)
 
-# modelo de computación híbrida (cpu + gpu) o heterógenea:
-* host La CPU y su memoria (host memory)
-* device la gpu y su memoria (device memory)
+![Dos multiprocesadores con memoria compartida por bloque y una memoria global accesible desde ambos.](figuras_1_diciembre/sm_memoria.png)
 
-solo se ejecuta lo que se le ordena, por lo que siempre debemos de empezar la ejecución a través de la cpu (host). los conceptos que hemos visto hasta ahora en la asignatra nos los vamos a seguir encontrando.
+## Computación heterogénea con CPU y GPU
 
-de vez en cuando aceleramos determinados codigos computacionalmente costosos. en la gpu (device) lo que hacemos es ejecutar esos codigos computacionalmente costosos. es decir, liberamos completamente la cpu en ese momento.
+- **Host**. La CPU y su memoria. El programa del host prepara los datos, inicia las transferencias y lanza el trabajo en la GPU.
+- **Device**. La GPU y su memoria. Sus hilos ejecutan las funciones paralelas que se les asignan. Cada una de esas funciones se denomina **kernel**.
 
-la cpu y la gpu que son las herramientas host y device, cuando quiero que la gpuy procese los datos tenemos que primero enviarle los datos desde la cpu, igual que en mpi. todo ese procesamiento se mantiene en CUDA. la diferencia es que la CPU como tal no va a hacer nada. en mpi el root cordinaba y trabajaba, pero aquí únicamente lo usamos como comunicador.
+### Modelo de ejecución
 
-## modelo de ejecución
+En el ejemplo de una GPU discreta con copias explícitas, el flujo es el siguiente.
 
-empieza siempre en secuencial en el host, y aquí el host no va a procesar datos. únicamente va a ordenar y gestionar. lo va a gestionar todo. en un momento dado mandará un código que habrá que ejecutarse así : 1 hilo que se convierete en muchísimos hilos en device. el código siempre deberá de terminar en el host.
+1. El host copia los vectores de entrada a la memoria de la GPU. En un equipo con una GPU discreta conectada por PCIe, los datos viajan por ese enlace.
+2. El host lanza el kernel. Cuando las entradas están disponibles, los hilos de la GPU calculan el vector de salida y lo escriben en la memoria global.
+3. El host recupera el resultado si necesita usarlo en la CPU. El programa puede leerlo en la RAM cuando termina la copia de vuelta.
 
-antes de ejecutar en la GPU hay que transferir los datos, de memoria CPU (host) a mi memoria de GPU (device). es deicr de host a device.
+![La CPU copia V1 y V2 a la GPU, lanza el kernel y recupera V3 una vez calculado.](figuras_1_diciembre/flujo_host_device.png)
 
-Se hará a través del PCI Bus de comunicaciones del sistema. Todas las comunicaciones son hoy el día un cuello de botella.
+El lanzamiento del kernel es asíncrono respecto al hilo del host. La CPU puede continuar con otras tareas mientras la GPU calcula. Las copias y el cómputo también pueden solaparse cuando las dependencias, la configuración y el hardware lo permiten. Como en MPI con las comunicaciones no bloqueantes, el programa debe respetar las dependencias y esperar a que los datos estén disponibles antes de usarlos. El coste de las transferencias puede limitar la aceleración, en especial cuando hay poco cálculo por cada dato transferido. [Guía de ejecución asíncrona de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
 
-Cuando ya nos hemos asegurado de que la información está en la memoria del device, es cuando marco la ejecución, la lanzo, para el procesamiento de esos datos. Todos los conceptos se repiten y cuando vimos MPI vimos que habia las ufnciones tanto las asíncronas como las one-sided, eran funciones que nos permitían solapar las comunicaciones y computo. Por eso estamos diciendo aquí, que cuando estamos seguro que la información está en la memoria de device (DRAM). Y lo último tenemos uqe devolver la información a la memoria del host.
+## Ejemplo · Suma de dos vectores
 
-
-### Ejemplo:
-Los GPUs son sistemas "manycores" o masivamente paralelos, que explotan el paralelismo de datos.
-
-* Suma de vectores V3 = V2 + V1 siendo la dimensión de los mismos N=20.000.000
+Queremos calcular `V3 = V1 + V2` para vectores de **20 millones de elementos**. En un bucle secuencial, un solo hilo recorre los índices.
 
 ```c
-for (int i = 0 ; i < 2000000 ; i++){
-    V3[i] = V2[i] + V1[i]
+const int N = 20000000;
+
+for (int i = 0; i < N; ++i) {
+    V3[i] = V1[i] + V2[i];
 }
 ```
 
-HECTOR DICE QUE A ESTAS ALTURAS DEBEMOS DE SABER COMO SE SUMAN DOS VECTORES TANTO EN MPI COMO EN OPENMP.
+Cada suma es independiente de las demás. En esta versión CUDA, cada hilo ejecuta el mismo kernel y usa su índice global para decidir qué elemento calcula. El calificador `__global__` identifica una función que se ejecuta en la GPU y que aquí se lanza desde el host.
 
-¿Cómo divide el trabajo entre los elementos de procesamiento disponibles?
+```cuda
+__global__ void add(int *V3, const int *V2, const int *V1, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-Nos preocupamos de cuantos datos tenemos que procesar / cuantas iteraciones tenemos que hacer.
-
-En CUDA el código NO incluye "for" y se debe definir como una función (llamadas kernel) que se ejecutarán en la GPU, parecida a:
-
-```c
-__global__ void add(int *V3, int *V2, int *V1){
-    V3[id_hilo] = V2[id_hilo] + V1[id_hilo];
+    if (i < N) {
+        V3[i] = V1[i] + V2[i];
+    }
 }
 ```
 
-Es evidente que el compilador que es único debe compilar código de host y código de device. Debemos de decirle que tiene que compilar para que sea ejecutado en ambos. Esto lo hacemos con los caracterizadores (ej: ``__global__``)
+### Del índice del hilo al elemento del vector
 
-Como hacemos? Usamos identificadores de hilos. Por lo que, loq ue hacemos en las GPUs es: tengo que procesar 20 millones de datos, entonces generamos al menos 20 millones de hilos. si nos han dicho que hay mil cores, generamos siempre los hilos que tocan, y que se ejecutarán eficientemente en el device
+Un lanzamiento crea una **rejilla** (*grid*) de bloques, y cada bloque contiene varios hilos. En una rejilla unidimensional, `blockIdx.x` identifica el bloque, `blockDim.x` indica cuántos hilos tiene cada bloque y `threadIdx.x` da la posición del hilo dentro del bloque. El producto `blockIdx.x * blockDim.x` encuentra el primer índice del bloque. Al sumarle `threadIdx.x` se obtiene el índice global.
+
+![Dos bloques reparten siete sumas. Cada hilo suma los valores de su columna y el hilo con índice 7 omite el acceso.](figuras_1_diciembre/suma_vectores.png)
+
+En el dibujo, dos bloques de cuatro hilos cubren siete elementos. El último hilo obtiene el índice 7 y la condición `i < N` evita que acceda a los vectores. Para el ejemplo de 20 millones de elementos, un lanzamiento con 256 hilos por bloque requiere 78.125 bloques. La división redondeada hacia arriba también sirve para tamaños que dejan un bloque incompleto.
+
+```cuda
+// Los punteros d_V1, d_V2 y d_V3 apuntan a memoria de la GPU.
+const int N = 20000000;
+const int hilosPorBloque = 256;
+const int bloques = (N + hilosPorBloque - 1) / hilosPorBloque;
+
+add<<<bloques, hilosPorBloque>>>(d_V3, d_V2, d_V1, N);
+```
+
+### Mapeo en la GPU
+
+Los hilos CUDA son unidades lógicas de trabajo y los núcleos son recursos físicos. En este ejemplo, los 20 millones de hilos corresponden a los elementos del vector. La GPU va asignando los bloques a los SM conforme hay recursos disponibles, por lo que un mismo SM puede ejecutar muchos bloques a lo largo del lanzamiento. [Modelo de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)
+
+
+
+
+## Indicaciones del profesor
+
+- Héctor señaló que, a estas alturas, deberíamos saber implementar la suma de dos vectores tanto en MPI como en OpenMP.
