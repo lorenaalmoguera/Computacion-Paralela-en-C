@@ -29,6 +29,12 @@ En el ejemplo de una GPU discreta con copias explícitas, el flujo es el siguien
 
 Si las copias y el lanzamiento se encolan en el mismo *stream*, CUDA respeta ese orden. El lanzamiento del kernel es asíncrono respecto al hilo del host. La CPU puede continuar con otras tareas mientras la GPU calcula. Las copias y el cómputo también pueden solaparse cuando las dependencias, la configuración y el hardware lo permiten. Como en MPI con las comunicaciones no bloqueantes, el programa debe respetar las dependencias y esperar a que los datos estén disponibles antes de usarlos. El coste de las transferencias puede limitar la aceleración, en especial cuando hay poco cálculo por cada dato transferido. [Guía de ejecución asíncrona de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
 
+### Orden y sincronización entre streams
+
+Un **stream** es una cola de operaciones. Si A y B se encolan en ese orden en el mismo stream, B espera a que termine A. En streams distintos, dos kernels independientes pueden solaparse si la GPU admite ejecución concurrente y tiene recursos disponibles. Cuando un bloque termina puede liberar recursos para trabajo pendiente, incluso de otro kernel.
+
+Si B depende de A y están en streams distintos, se puede registrar un evento después de A con `cudaEventRecord()` y hacer que el stream de B lo espere con `cudaStreamWaitEvent()`. Así se expresa la dependencia en la GPU. Si la CPU necesita esperar al trabajo previo de un stream, usa `cudaStreamSynchronize(stream)`. Para esperar el trabajo previo del dispositivo desde el host, usa `cudaDeviceSynchronize()` y comprueba su código de retorno. [Guía de ejecución asíncrona de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html)
+
 ## Ejemplo · Suma de dos vectores
 
 Queremos calcular `V3 = V1 + V2` para vectores de **20 millones de elementos**. En un bucle secuencial, un solo hilo recorre los índices.
@@ -56,6 +62,15 @@ __global__ void add(int *V3, const int *V2, const int *V1, int N) {
 ### Del índice del hilo al elemento del vector
 
 Un lanzamiento crea una **rejilla** (*grid*) de bloques, y cada bloque contiene varios hilos. En una rejilla unidimensional, `blockIdx.x` identifica el bloque, `blockDim.x` indica cuántos hilos tiene cada bloque y `threadIdx.x` da la posición del hilo dentro del bloque. El producto `blockIdx.x * blockDim.x` encuentra el primer índice del bloque. Al sumarle `threadIdx.x` se obtiene el índice global.
+
+| Variable | Qué indica |
+| --- | --- |
+| `threadIdx` | Posición del hilo dentro del bloque |
+| `blockIdx` | Posición del bloque dentro de la rejilla |
+| `blockDim` | Número de hilos por dimensión del bloque |
+| `gridDim` | Número de bloques por dimensión de la rejilla |
+
+Los índices empiezan en cero. Las cuatro variables tienen componentes `x`, `y` y `z`. Las dimensiones omitidas valen 1. Con 128 hilos por bloque, el hilo 5 del bloque 2 tiene índice global `2 * 128 + 5 = 261`. [Identificadores y dimensiones en CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/intro-to-cuda-cpp.html)
 
 ![Dos bloques reparten siete sumas. Cada hilo suma los valores de su columna y el hilo con índice 7 omite el acceso.](figuras_1_diciembre/suma_vectores.png)
 
@@ -173,6 +188,53 @@ El diagrama muestra un caso en el que el segundo tramo de CPU depende del primer
 ![La rejilla se ejecuta en la GPU, cada bloque se asigna a un SM y el SM ejecuta las instrucciones de los hilos por warps de 32.](figuras_1_diciembre/jerarquia_y_warp.png)
 
 Un **warp** agrupa 32 hilos del mismo bloque. El planificador del SM selecciona warps listos y emite una instrucción común para los hilos activos de cada warp, según el modelo **SIMT**. Si los hilos toman ramas distintas, cada rama se ejecuta con el subconjunto que le corresponde. Por ejemplo, un bloque unidimensional de 64 hilos se divide en dos warps, con los índices 0–31 y 32–63. Las unidades aritméticas del SM se reutilizan para ejecutar instrucciones de distintos warps. [Warps y SIMT en la guía de NVIDIA](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html#warps-and-simt)
+
+#### Warps parciales, divergencia y ocupación
+
+CUDA divide los hilos de cada bloque en warps de 32, redondeando hacia arriba. Un bloque de 48 hilos ocupa dos warps, uno completo y otro con 16 posiciones vacías. Con 100 hilos se necesitan cuatro warps y quedan 28 posiciones vacías. Es válido elegir un tamaño de bloque que no sea múltiplo de 32. Tamaños como 128 o 256 son puntos de partida para medir el rendimiento.
+
+Si una condición como `threadIdx.x % 2 == 0` lleva a ramas diferentes a los hilos de un mismo warp, hay **divergencia**. Cuando ambas ramas requieren instrucciones distintas, pueden ejecutarse con máscaras diferentes, una por subconjunto de hilos. Desde Volta, la planificación independiente permite que los hilos de un warp progresen de forma más flexible. Cuando los participantes necesitan sincronizarse para intercambiar datos mediante memoria, se puede usar `__syncwarp(mask)` con una máscara coherente.
+
+La **ocupación** es el cociente entre los **warps activos residentes en un SM** y el **máximo de warps activos que admite ese SM**. Por ejemplo, 24 warps residentes de un máximo de 48 equivalen al 50 %. Un SM puede alojar varios bloques a la vez. El máximo de bloques y warps, los registros por hilo y la memoria compartida por bloque limitan cuántos caben. Tener más warps residentes puede ayudar al SM a avanzar cuando unos esperan datos. Para saber si mejora el rendimiento real, hay que medir. [Guía de NVIDIA sobre bloques residentes y warps](https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html) · [Guía de buenas prácticas sobre ocupación](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/#occupancy)
+
+## Barreras en CUDA y OpenMP
+
+| Mecanismo | Ámbito |
+| --- | --- |
+| `#pragma omp barrier` | Reúne al equipo OpenMP en el punto indicado |
+| Final de `omp for` | Barrera implícita del equipo. `nowait` la elimina en ese bucle |
+| `__syncthreads()` | Reúne a los hilos del bloque CUDA y hace visibles dentro del bloque sus accesos previos a memoria compartida y global |
+| `__syncwarp(mask)` | Sincroniza los hilos del warp indicados por la máscara y ordena sus accesos a memoria |
+| `cudaStreamSynchronize(stream)` | El hilo del host espera al trabajo previo del stream indicado |
+| `cudaDeviceSynchronize()` | El hilo del host espera al trabajo previo del dispositivo |
+
+En OpenMP, una barrera separa fases cuando algunos hilos necesitan datos escritos por otros. Por ejemplo, si un `omp for` rellena `a` y el siguiente lee `a[(i + 1) % N]`, conserva la barrera del primer bucle para que todos los datos estén listos. La barrera al final de la región `parallel` sigue existiendo aunque un bucle interno use `nowait`. [Especificación de OpenMP](https://www.openmp.org/specifications/)
+
+En CUDA, coloca `__syncthreads()` en un punto que alcancen todos los hilos del bloque. En este ejemplo, los hilos que quedan fuera del vector en el último bloque escriben un cero en la memoria compartida y también pasan por la barrera.
+
+```cuda
+__global__ void leeVecino(const int *a, int *b, int N) {
+    extern __shared__ int s[];
+    const int t = threadIdx.x;
+    const int i = blockIdx.x * blockDim.x + t;
+
+    s[t] = (i < N) ? a[i] : 0;
+    __syncthreads();
+
+    if (i < N) {
+        b[i] = s[(t + 1) % blockDim.x];
+    }
+}
+```
+
+El lanzamiento debe reservar `hilosPorBloque * sizeof(int)` bytes de memoria compartida dinámica como tercer parámetro. Una condición como `if (i < N)` alrededor de la barrera puede dejar hilos del último bloque fuera de ella. Para separar fases que dependen de resultados de **todos los bloques** en un lanzamiento convencional, usa dos kernels en el mismo stream. [Guía de escritura de kernels CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html)
+
+### Preguntas de repaso
+
+- ¿Cuántos warps necesita un bloque de 100 hilos? **Cuatro**, con 28 posiciones vacías.
+- ¿Qué indica `gridDim.x`? **El número de bloques** en la dimensión `x`.
+- ¿Puede un SM alojar más de un bloque? **Sí**, si dispone de recursos y lo admiten sus límites.
+- Si dos kernels dependientes se lanzan en streams distintos, ¿cómo se impone el orden? **Con un evento** registrado tras el primero y esperado por el stream del segundo.
 
 ## Indicaciones del profesor
 
