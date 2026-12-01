@@ -1,8 +1,8 @@
 # Computación Paralela en C
 
-Material de apoyo para estudiar Computación Paralela en la UMH: programación secuencial en C, MPI y OpenMP. Incluye apuntes, enunciados, ejemplos de clase, prácticas y archivos de datos. Se amplía conforme avanzamos en la asignatura.
+Material de apoyo para estudiar Computación Paralela en la UMH: programación secuencial en C, MPI, OpenMP y CUDA. Incluye apuntes, enunciados, ejemplos de clase, prácticas y archivos de datos. Se amplía conforme avanzamos en la asignatura.
 
-Hay material del curso **2026–2027** y prácticas de **2025–2026**. La numeración de las prácticas depende del curso: una P0-3 antigua no tiene por qué corresponder a la P0_T3 actual. El repositorio no incluye una sección de CUDA.
+Hay material del curso **2026–2027** y prácticas de **2025–2026**. La numeración de las prácticas depende del curso: una P0-3 antigua no tiene por qué corresponder a la P0_T3 actual.
 
 ## Navegación
 
@@ -12,6 +12,7 @@ Hay material del curso **2026–2027** y prácticas de **2025–2026**. La numer
 - [Programación secuencial y prácticas anteriores](#secuencial)
 - [MPI: ejemplos, colectivas y prácticas](#mpi)
 - [OpenMP: ejemplos y prácticas](#openmp)
+- [GPU y CUDA](#cuda)
 - [Material de YouTube](#youtube)
 - [Datos, formatos y herramientas](#datos-y-herramientas)
 - [Compilar y ejecutar](#compilar)
@@ -28,7 +29,8 @@ Hay material del curso **2026–2027** y prácticas de **2025–2026**. La numer
 3. Continúa con [los apuntes de MPI](Curso_2026_2027/Apuntes/03_mpi.md), el reparto del trabajo y los mensajes Send/Recv.
 4. Estudia [los diagramas de las colectivas](Curso_2026_2027/Apuntes%20Clase/MPI/Funciones%20colectivas/README.md) y compara cada operación con [su implementación punto a punto](Curso_2026_2027/Apuntes%20Clase/MPI/Funciones%20colectivas/Send_Recv/README.md).
 5. Trabaja los ejemplos y prácticas de MPI y OpenMP. Antes de paralelizar, comprueba el resultado de tu versión secuencial.
-6. Utiliza [la guía de estudio](Curso_2026_2027/Apuntes/Study_Guide_Computacion_Paralela_2026-2027.md) para repasar y preparar preguntas.
+6. Continúa con [GPU y CUDA](#cuda) para estudiar el modelo de ejecución de la GPU.
+7. Utiliza [la guía de estudio](Curso_2026_2027/Apuntes/Study_Guide_Computacion_Paralela_2026-2027.md) para repasar y preparar preguntas.
 
 <a id="mapa-del-repositorio"></a>
 
@@ -64,10 +66,14 @@ Estos apuntes tienen un alcance propio; las notas de clase pueden contener temas
 
 ### Apuntes de clase
 
+Consulta [Todos los apuntes de la asignatura](Curso_2026_2027/Apuntes%20Clase/TODOS_APUNTES_ASIGNATURA.md) para repasar por temas y el [esquema de programación](Curso_2026_2027/Apuntes%20Clase/ESQUEMA_PROGRAMACION_ASIGNATURA.md) para preparar ejercicios.
+
 | Ubicación | Contenido |
 |---|---|
 | [UD1](Curso_2026_2027/Apuntes%20Clase/UD1) | Notas del 8 de septiembre, PDF original del 11 y su revisión en Markdown. |
 | [MPI](Curso_2026_2027/Apuntes%20Clase/MPI) | Notas del 15 y 22 de septiembre, PDF original y revisión del 29 de septiembre, y notas del 6 de octubre. |
+| [OpenMP](Curso_2026_2027/Apuntes%20Clase/OpenMP) | Modelo de memoria compartida, reparto, alcance de datos, sincronización y `threadprivate`. |
+| [GPU y CUDA](#cuda) | Clases del 24 de noviembre y del 1 de diciembre. |
 | [Concepto de repartir trabajo](Curso_2026_2027/Apuntes%20Clase/MPI/concepto_de_repartir_trabajo.md) | Explicación del reparto y la descomposición del trabajo, acompañada por las imágenes descomp_dominio*.png. |
 | [Funciones colectivas](Curso_2026_2027/Apuntes%20Clase/MPI/Funciones%20colectivas/README.md) | Diagramas Mermaid, funcionamiento, ejemplos en C y resultados esperados; cada fila enlaza también a su explicación y código Send/Recv. |
 | [Send_Recv](Curso_2026_2027/Apuntes%20Clase/MPI/Funciones%20colectivas/Send_Recv/README.md) | Las diez operaciones de los diagramas reconstruidas con mensajes punto a punto. Cada .c es independiente y muestra toda la implementación dentro de main. |
@@ -176,6 +182,15 @@ OpenMP trabaja con hilos y memoria compartida. En [OpenMP/Ejercicios_clase](Open
 [compilar.sh](OpenMP/Ejercicios_clase/compilar.sh) compila ejemplo1.c con gcc -fopenmp y genera ejemplo; [run.sh](OpenMP/Ejercicios_clase/run.sh) lo ejecuta.
 
 En [OpenMP/Practica](OpenMP/Practica) hay enunciados PNG de las prácticas 1 y 2. [archivos_asignatura](OpenMP/Practica/archivos_asignatura) aporta matriz150x150.bin y el resultado resSec1.txt en Solucion. Como en MPI/Practica, se trata de material para desarrollar las prácticas, no de soluciones paralelas completas en C.
+
+<a id="cuda"></a>
+
+## GPU y CUDA
+
+- [24 de noviembre · Introducción a la GPU](Curso_2026_2027/Apuntes%20Clase/GPU_CUDA/24_noviembre.md).
+- [1 de diciembre · Arquitectura y ejecución CUDA](Curso_2026_2027/Apuntes%20Clase/GPU_CUDA/1_diciembre.md). Incluye suma de vectores, memoria, warps, ocupación, barreras y streams.
+
+Para repasar, ve al [capítulo de CUDA de los apuntes completos](Curso_2026_2027/Apuntes%20Clase/TODOS_APUNTES_ASIGNATURA.md#cuda).
 
 <a id="youtube"></a>
 
