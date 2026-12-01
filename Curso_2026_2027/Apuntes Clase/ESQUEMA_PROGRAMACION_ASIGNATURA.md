@@ -332,4 +332,14 @@ En la depuración imprimir origen o destino, etiqueta y cantidad en los puntos r
 ¿Puedo seguir la traza de cada proceso sin presuponer su estado?
 ```
 
+## Lista de comprobación para ejercicios de CUDA
+
+1. Decide qué dato calcula cada hilo y qué se conserva en el host y en el dispositivo.
+2. Calcula el índice global con `blockIdx.x * blockDim.x + threadIdx.x`. Redondea hacia arriba el número de bloques y protege los accesos con `i < N`.
+3. Si los hilos del bloque comparten datos, coloca `__syncthreads()` donde todos los hilos del bloque lleguen a ella. Los hilos con `i >= N` también deben participar cuando la barrera sea colectiva.
+4. Si una fase depende de resultados de todos los bloques, separa las fases en kernels en el mismo stream. Si se usan streams distintos, expresa la dependencia con un evento.
+5. Antes de leer el resultado en el host, comprueba que la transferencia de vuelta ha terminado. Revisa el tamaño de las reservas y copia únicamente los datos necesarios.
+
+[Apuntes de CUDA del 1 de diciembre](GPU_CUDA/1_diciembre.md).
+
 [Todos los apuntes de la asignatura](TODOS_APUNTES_ASIGNATURA.md) · [Memoria de matrices y comunicaciones](../Practica/Secuencial/MEMORIA_MATRICES_RESERVAS_Y_COMUNICACIONES.md).

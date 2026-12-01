@@ -1,12 +1,12 @@
 # TODOS LOS APUNTES DE LA ASIGNATURA
 
-**Computación Paralela · curso 2026–2027 · teoría disponible hasta el 20 de octubre de 2026.**
+**Computación Paralela · curso 2026–2027 · teoría integrada hasta el 1 de diciembre de 2026.**
 
 > **Prácticas:** únicamente se utilizarán las funciones de MPI-1 vistas en clase. Todo el contenido del capítulo «MPI-2 y posteriores» es informativo. Pertenecer a MPI-1 no implica que cualquier función del estándar esté autorizada en las prácticas: debe haberse visto en la asignatura.
 
 Este documento reúne las explicaciones de los apuntes de clase disponibles y las revisiones temáticas de fundamentos, C y MPI. Incluye teoría, diagramas y ejemplos que permiten estudiarla sin abrir cada archivo por separado. Las indicaciones de ampliación de la clase del 20 de octubre están desarrolladas en su capítulo. Los originales por fecha y los programas completos se mantienen como referencias.
 
-Los capítulos siguen los temas de estudio; algunos conceptos se retoman en el repaso de clase. Las correcciones aclaran simplificaciones de la transcripción. No se añaden capítulos de desarrollo de OpenMP o CUDA porque todavía no constan en estos apuntes de clase; sí se conserva su presentación como modelos y objetivos de la asignatura.
+Los capítulos siguen los temas de estudio; algunos conceptos se retoman en el repaso de clase. Las correcciones aclaran simplificaciones de la transcripción. El capítulo de GPU y CUDA integra las clases del 24 de noviembre y del 1 de diciembre. Las barreras de OpenMP se explican junto a los mecanismos de sincronización de CUDA.
 
 ## Índice
 
@@ -24,6 +24,7 @@ Los capítulos siguen los temas de estudio; algunos conceptos se retoman en el r
 - [12. MPI-1: colectivas con Send y Recv](#colectivas-manuales)
 - [13. MPI-2 y posteriores: informativo](#mpi2)
 - [14. Objetivos, evaluación y bibliografía](#contexto)
+- [15. GPU y CUDA](#cuda)
 - [Fuentes y correspondencia con las clases](#fuentes)
 
 [Guía exclusivamente visual de funciones](MPI/apuntes_visuales.md).
@@ -4015,6 +4016,31 @@ Recursos oficiales: [MPI Forum](https://www.mpi-forum.org/), [OpenMP](https://ww
 
 [Práctica P0_T1](../Practica/Secuencial/P0-1/README.md) · [Clase del 11 de septiembre revisada](UD1/11_septiembre_revisado.md).
 
+<a id="cuda"></a>
+
+## 15. GPU y CUDA
+
+La GPU acelera operaciones que pueden repartirse entre muchos hilos, como transformar píxeles o sumar los elementos de dos vectores. En CUDA, el **host** prepara los datos y lanza un **kernel** en el **device**. Con copias explícitas, el flujo es reservar memoria, copiar entradas, lanzar el kernel, esperar a que el resultado esté disponible y recuperarlo si se necesita en la CPU. El coste de las transferencias puede dominar cuando se hace poco cálculo por dato. [Introducción a la GPU](GPU_CUDA/24_noviembre.md) · [Clase del 1 de diciembre](GPU_CUDA/1_diciembre.md)
+
+### Rejilla, bloques e índices
+
+Un lanzamiento crea una rejilla de bloques. Cada bloque se asigna a un **multiprocesador de flujo** (SM). El tamaño de la rejilla y del bloque se consulta con `gridDim` y `blockDim`. Las posiciones del bloque y del hilo se consultan con `blockIdx` y `threadIdx`.
+
+Para un vector de `N` elementos, lanza `(N + hilosPorBloque - 1) / hilosPorBloque` bloques. Cada hilo calcula `i = blockIdx.x * blockDim.x + threadIdx.x` y accede al vector solo si `i < N`. [Ejemplo completo de suma de vectores](GPU_CUDA/1_diciembre.md#ejemplo--suma-de-dos-vectores)
+
+### Memoria, warps y ocupación
+
+La **memoria global** permite que los hilos accedan a datos del dispositivo. La **memoria compartida** se asigna por bloque y permite intercambiar y reutilizar datos. Los **registros** y la **memoria local** son privados de cada hilo. La memoria constante y los objetos de textura ofrecen modos de lectura con cachés adecuadas para distintos patrones de acceso.
+
+Un **warp** agrupa 32 hilos del mismo bloque. Hay divergencia cuando los hilos de un warp toman ramas distintas. Un bloque de 100 hilos requiere cuatro warps y deja 28 posiciones sin asignar. Un SM puede alojar varios bloques si lo permiten sus recursos. La **ocupación** es el número de warps residentes activos dividido por el máximo que admite el SM. Por ejemplo, 24 de 48 equivalen al 50 %. [Jerarquía, memoria y ocupación](GPU_CUDA/1_diciembre.md)
+
+### Barreras y streams
+
+- `#pragma omp barrier` reúne al equipo de OpenMP. Al final de un `omp for` hay una barrera implícita, salvo que se use `nowait`.
+- `__syncthreads()` reúne a los hilos de un bloque CUDA y hace visibles al bloque sus accesos previos a memoria. Si el último bloque cubre elementos fuera del vector, esos hilos también deben alcanzar la barrera cuando esta es colectiva.
+- `__syncwarp(mask)` sincroniza los hilos indicados por la máscara.
+- Las operaciones del **mismo stream** se encolan en orden. Kernels de streams distintos pueden solaparse si el dispositivo y los recursos lo permiten. Expresa una dependencia entre streams con un evento. Usa `cudaStreamSynchronize()` para esperar desde el host a un stream o `cudaDeviceSynchronize()` para esperar al trabajo previo del dispositivo. [Ejemplos de sincronización](GPU_CUDA/1_diciembre.md#barreras-en-cuda-y-openmp)
+
 <a id="fuentes"></a>
 
 ## Fuentes y correspondencia con las clases
@@ -4030,6 +4056,8 @@ Recursos oficiales: [MPI Forum](https://www.mpi-forum.org/), [OpenMP](https://ww
 | [6 de octubre](MPI/06_octubre.md) | Scan, Gather/Gatherv, Scatter/Scatterv, memoria y algoritmos con mensajes. |
 | [13 de octubre](MPI/13_octubre.md) | Reduce_scatter, Allgather/v, Alltoall/v, modos de envío, peticiones, grupos, comunicadores y relojes. |
 | [20 de octubre](MPI/20_octubre.md) | MPI-IO, ventanas, RMA, sincronización, fork-join y procesos dinámicos. |
+| [24 de noviembre](GPU_CUDA/24_noviembre.md) | Introducción a la GPU y al paralelismo gráfico. |
+| [1 de diciembre](GPU_CUDA/1_diciembre.md) | Arquitectura, memoria, suma de vectores, warps, ocupación, barreras y streams. |
 | [Fundamentos](../Apuntes/01_fundamentos.md) y [C secuencial](../Apuntes/02_programacion_secuencial.md) | Amdahl, métricas y teoría de C desarrollada en prácticas. |
 | [Colectivas](MPI/Funciones%20colectivas/README.md) y [Send/Recv](MPI/Funciones%20colectivas/Send_Recv/README.md) | Operaciones, diagramas y algoritmos didácticos. |
 | [Esquema de programación](ESQUEMA_PROGRAMACION_ASIGNATURA.md) | Criterios de código, reparto del trabajo, memoria diferencial, comunicaciones, depuración y tags. |
