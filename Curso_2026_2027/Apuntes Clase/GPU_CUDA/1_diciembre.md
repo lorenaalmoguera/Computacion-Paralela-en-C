@@ -144,18 +144,20 @@ flowchart LR
 
 La memoria local es privada por su **alcance**, aunque sus datos residan fuera del chip. La memoria global, los símbolos constantes y los recursos de textura pueden reutilizarse en varios lanzamientos si siguen vigentes. [Espacios de memoria del dispositivo](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/#device-memory-spaces) · [Alcance y duración en CUDA C++](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html#gpu-device-memory-spaces)
 
+### Reservas y punteros del host y del dispositivo
 
-La unidad encargada de realizas las transferencias de memoria entre DEVICE y HOST es el HOST. El que hace las reservas de memoria en el device es el HOST. 
+En el modelo con copias explícitas, el programa que se ejecuta en la CPU gestiona las reservas en ambos espacios. Puede usar `malloc` para reservar memoria en la RAM y `cudaMalloc` para reservar memoria global en la GPU. El host guarda ambos punteros en sus propias variables. Por ejemplo, `h_V1` apunta al vector de entrada en la RAM y `d_V1` apunta a una reserva distinta en la GPU. Tras copiar los datos con `cudaMemcpy`, ambas reservas contienen los mismos valores.
 
-El HOST por tanto dispondrá (en variables de HOST) de los punteros de memoria reservados tanto en memoria de DEVICE como en memoria de HOST. Los punteros de memoria del DEVICE deberán comunicarse al DEVICE, para indicarle los datos con los que debe trabajar al ejecutar un kernel. Tenemos dos espacios de memoria gestionados por el host. Uno ene l host que lo hemos reservado con un malloc, otro en el device que lo hemos reservado con un CUDA malloc, por lo tanto en el host tendremos esos punteros, que algorítmicamente, a pesar de que apunten a dos distintos espacios de memoria, serán el mismo dato. Entonces, cuando el host reserva memoria en el device, y después lanzamos un kernel le pasamos el puntero de device, porque el device NO SABE donde tiene que empezar. Esa información la gestiona y la tiene el host.
+Al lanzar el kernel, el host pasa los punteros del dispositivo como argumentos. Así, cada hilo puede acceder a su elemento a partir de la dirección base de cada vector y del índice global del hilo. Cuando el resultado se necesita en la CPU, el host solicita la copia de vuelta. Una vez que las reservas dejan de usarse, el host las libera con `free` o `cudaFree`, según cómo se hayan reservado. [Memoria global en la guía de CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html#global-memory)
 
+### Ejecución de la suma de vectores con copias explícitas
 
-CUDA proporcionará las herramientas para reservar, transferir y liberar memoria del DEVICE.
-
-# Modelo de ejecución en GPU.
+El diagrama usa dos millones de elementos. Este es el bucle secuencial de referencia.
 
 ```c
-for(i = 0 ; i < 2000000 ; i++) V3[i] = V2[i] + V1[i];
+for (int i = 0; i < 2000000; ++i) {
+    V3[i] = V2[i] + V1[i];
+}
 ```
 
 ![Cinco pasos de la suma de vectores: la CPU reserva, solicita las copias y lanza el kernel; la GPU calcula. Acelerar compensa si el ahorro de cómputo supera el coste de reservar, copiar y lanzar.](figuras_1_diciembre/flujo_cuda_y_coste.png)
