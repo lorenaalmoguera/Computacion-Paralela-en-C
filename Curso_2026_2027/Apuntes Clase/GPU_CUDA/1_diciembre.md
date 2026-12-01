@@ -75,6 +75,27 @@ add<<<bloques, hilosPorBloque>>>(d_V3, d_V2, d_V1, N);
 Los hilos CUDA son unidades lógicas de trabajo y los núcleos son recursos físicos. En este ejemplo, los 20 millones de hilos corresponden a los elementos del vector. La GPU va asignando los bloques a los SM conforme hay recursos disponibles, por lo que un mismo SM puede ejecutar muchos bloques a lo largo del lanzamiento. [Modelo de programación CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html)
 
 
+Cada bloque es ejecutado en un SM. El número de BLOQUES es al menos de miles o decenas de miles de bloques, y cada bloque debe ir en un multiprocesador. Se van a ejecutar varios bloques en cada multiprocesador. Aquí hay algo de secuencialización. Cuando nosotros estabamos en OpenMP, generabamos regiones paralelas y procesabamos dentro de ellas. Aquí, lo que tenemos es que cada multiprocesador gestionará bloque de hilos. Con lo cual, vamos a secuancializar la ejecución de los bloques / hilos. 
+
+Lo que tenemos claro es que cada hilo se va a ejecutar en un solo cuda core. Esto seguro, en un cuda core no voy a tener dos hilos a la vez, ahora, un día después otro, después otro y después otro, eso si. Se secuencializa. Vmoas a tener mas hilos que bloques, y vamos a tener mas bloques que cudacores.
+
+
+# Ejemplo
+
+20.000.000 hilos = N bloques x M hilos
+
+N = 40.000 y M = 500
+N = 20.000 y M = 1000
+
+Cumplir reglas que dependen de cada GPU:
+* número máximo de bloques
+* número máximo de hilos por bloque
+* número máximo de hilos en la GPU
+
+y otra regñlas que veremos más adelante.
+
+IMPORTANTE: para obtener buenos resultados computacionales las GPUs necesitan estar ocupadas, es decir, ejecutar un número mínimo de hilos por bloque y de número de bloques.
+
 
 
 ## Indicaciones del profesor
