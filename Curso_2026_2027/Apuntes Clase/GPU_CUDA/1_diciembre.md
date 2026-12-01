@@ -151,6 +151,15 @@ El HOST por tanto dispondrá (en variables de HOST) de los punteros de memoria r
 
 
 CUDA proporcionará las herramientas para reservar, transferir y liberar memoria del DEVICE.
+
+# Modelo de ejecución en GPU.
+
+```c
+for(i = 0 ; i < 2000000 ; i++) V3[i] = V2[i] + V1[i];
+```
+
+![Cinco pasos de la suma de vectores: la CPU reserva, solicita las copias y lanza el kernel; la GPU calcula. Acelerar compensa si el ahorro de cómputo supera el coste de reservar, copiar y lanzar.](figuras_1_diciembre/flujo_cuda_y_coste.png)
+
 ## Indicaciones del profesor
 
 - Héctor señaló que, a estas alturas, deberíamos saber implementar la suma de dos vectores tanto en MPI como en OpenMP.
