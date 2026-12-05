@@ -1,4 +1,4 @@
-/*
+﻿/*
 Se debe desarrollar un programa paralelo usando **MPI** que procese una imagen de **n filas × m columnas**. Cada píxel es un `unsigned char` de **8 bits**.
 
 La imagen de entrada está almacenada en **formato RAW por filas**. El **proceso 0** debe guardar la imagen filtrada en el mismo formato.
@@ -83,16 +83,21 @@ int main(int argc, char* argv[]){
     
 
     
-    for(int i = 0 ; i < filas ; i++){
-        int suma = 0;
-        unsigned char izq2 = m_local[i][0];
-        unsigned char izq1 = m_local[i][1];
-        for(int j = 2 ; j < ncol-2 ; j++){
-            unsigned char centro = m_local[i][j];
-            suma = izq2 + 4 * izq1 + 6 * centro + 4 * m_local[i][j + 1] + m_local[i][j + 2];
-            m_local[i][j] = suma / 16;
-            izq2 = izq1;
-            izq1 = centro;
+    // Con menos de cinco columnas se conserva la fila completa.
+    // La comprobación precede a la lectura de las columnas 0 y 1.
+    if (ncol >= 5) {
+        for(int i = 0 ; i < filas ; i++){
+            int suma = 0;
+            unsigned char izq2 = m_local[i][0];
+            unsigned char izq1 = m_local[i][1];
+            for(int j = 2 ; j < ncol-2 ; j++){
+                unsigned char centro = m_local[i][j];
+                suma = izq2 + 4 * izq1 + 6 * centro + 4 * m_local[i][j + 1] + m_local[i][j + 2];
+                // Al avanzar, el centro original pasa a ser el vecino izquierdo.
+                m_local[i][j] = suma / 16;
+                izq2 = izq1;
+                izq1 = centro;
+            }
         }
     }
 
