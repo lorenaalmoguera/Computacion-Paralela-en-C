@@ -91,6 +91,8 @@ int main(int argc, char* argv[]){
             unsigned char centro = m_local[i][j];
             suma = izq2 + 4 * izq1 + 6 * centro + 4 * m_local[i][j + 1] + m_local[i][j + 2];
             m_local[i][j] = suma / 16;
+            izq2 = izq1;
+            izq1 = centro;
         }
     }
 
@@ -107,8 +109,9 @@ int main(int argc, char* argv[]){
 
         for(int i = 1 ; i < nproces ; i++){
             for(int j = 0 ; j < filasbase ; j++){
-                MPI_Recv(m[inicio + i], ncol, MPI_UNSIGNED_CHAR, i, 11, MPI_COMM_WORLD, &status);
+                MPI_Recv(m[inicio + j], ncol, MPI_UNSIGNED_CHAR, i, 11, MPI_COMM_WORLD, &status);
             }
+            inicio += filasbase;
         }
 
         FILE * f2 = fopen("resultado.raw", "wb");
