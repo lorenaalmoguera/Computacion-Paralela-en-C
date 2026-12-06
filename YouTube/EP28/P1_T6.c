@@ -1,4 +1,4 @@
-﻿/*
+/*
 # Tarea 6
 
 Se debe desarrollar un programa paralelo usando **MPI** que procese una imagen de **n filas × m columnas**. Cada píxel es un `unsigned char` de **8 bits**.
@@ -29,6 +29,15 @@ int main(int argc, char* argv[]){
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
     MPI_Comm_size(MPI_COMM_WORLD, &nproces);
+
+    // Comprobar los argumentos antes de acceder a argv.
+    if(argc != 4){
+        if(myrank == 0){
+            fprintf(stderr, "Uso: %s filas columnas archivo.raw\n", argv[0]);
+        }
+        MPI_Finalize();
+        return 1;
+    }
     
     MPI_Status status;
 
@@ -114,7 +123,7 @@ int main(int argc, char* argv[]){
         int sum = 0;
         unsigned char izq2 = m_local[i][0];
         unsigned char izq1 = m_local[i][1];
-        for(int j = 2 ; j < ncol-2 ; j++){
+        for(int j = 2 ; j < ncol + 2 ; j++){
             unsigned char centro = m_local[i][j];
             //[1, 4, 6, 4, 1]
             sum = 1 * izq2 + 4 * izq1 + 6*centro + 4 * m_local[i][j+1] + 1 * m_local[i][j+2];
