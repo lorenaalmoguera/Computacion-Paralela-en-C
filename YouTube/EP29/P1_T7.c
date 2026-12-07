@@ -24,6 +24,7 @@ int main(int argc, char* argv[]){
 
     int nproces, myrank;
     int nfilas, ncol;
+    int rango_resto;
     char *filename;
 
     MPI_Init(&argc, &argv);
@@ -31,9 +32,9 @@ int main(int argc, char* argv[]){
     MPI_Comm_size(MPI_COMM_WORLD, &nproces);
 
     // Comprobar los argumentos antes de acceder a argv.
-    if(argc != 4){
+    if(argc != 5){
         if(myrank == 0){
-            fprintf(stderr, "Uso: %s filas columnas archivo.raw\n", argv[0]);
+            fprintf(stderr, "Uso: %s filas columnas archivo.raw rango_resto\n", argv[0]);
         }
         MPI_Finalize();
         return 1;
@@ -48,6 +49,7 @@ int main(int argc, char* argv[]){
         nfilas = atoi(argv[1]);
         ncol = atoi(argv[2]);
         filename = argv[3];
+        rango_resto = atoi(argv[4]);
 
 
         m = (unsigned char**)malloc(nfilas*sizeof(unsigned char*));
@@ -65,6 +67,7 @@ int main(int argc, char* argv[]){
 
     MPI_Bcast(&nfilas, 1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&ncol, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&rango_resto, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
     if(ncol < 3){
         if(myrank == 0){
@@ -82,54 +85,108 @@ int main(int argc, char* argv[]){
     int filas = filasbase;
     int resto = nfilas % nproces;
 
-    if(myrank == 0) filas += resto;
+    if(myrank == rango_resto) filas += resto;
 
+    int primera_local = 0;
+    int filas_local = filas;
 
-    m_local = (unsigned char**)malloc(filas*sizeof(unsigned char*));
-    for(int i = 0 ; i < filas ; i++) m_local[i] = (unsigned char*)malloc((ncol+4)*sizeof(unsigned char));
+    /* Solo añadir filas vecinas si hay varios bloques con datos. */
+    if(nproces > 1 && filasbase > 0){
+        if(myrank == 0){
+            filas_local += 1;
+        }else if(myrank == nproces - 1){
+            primera_local = 1;
+            filas_local += 1;
+        }else{
+            primera_local = 1;
+            filas_local += 2;
+        }
+    }
+
+    m_local = (unsigned char**)malloc(filas_local*sizeof(unsigned char*));
+    for(int i = 0 ; i < filas_local ; i++) m_local[i] = (unsigned char*)malloc((ncol)*sizeof(unsigned char));
 
 
     if(myrank == 0){
 
         for(int i = 0 ; i < filas ; i++){
             for(int j = 0 ; j < ncol ; j++){
-                m_local[i][j+2] = m[i][j];
+                m_local[primera_local+i][j] = m[i][j];
+            }
+        }
+
+        if(nproces > 1 && filasbase > 0){
+            for(int j = 0; j < ncol; j++){
+                m_local[primera_local + filas][j] = m[filas][j];
             }
         }
 
         int inicio = filas;
+        int cantidad;
+
+
         for(int i = 1 ; i < nproces ; i++){
-            for(int j = 0 ; j < filasbase ; j++){
+            if(i == rango_resto){
+                cantidad = filasbase + resto;
+            }else{
+                cantidad = filasbase;
+            }
+            for(int j = 0 ; j < cantidad ; j++){
                 MPI_Send(m[inicio + j], ncol, MPI_UNSIGNED_CHAR, i, 10, MPI_COMM_WORLD);
             }
-            inicio += filasbase;
+
+            if(filasbase>0){
+                MPI_Send(m[inicio-1], ncol, MPI_UNSIGNED_CHAR, i, 16, MPI_COMM_WORLD);
+            }
+            
+
+            if(i < nproces-1 && filasbase>0) MPI_Send(m[inicio+cantidad], ncol, MPI_UNSIGNED_CHAR, i, 15, MPI_COMM_WORLD);
+            inicio += cantidad;
         }
 
     }else{
+        // filas propias
         for(int i = 0 ; i < filas ; i++){
-            MPI_Recv(&m_local[i][2], ncol, MPI_UNSIGNED_CHAR, 0, 10, MPI_COMM_WORLD, &status);
+            MPI_Recv(m_local[primera_local+i], ncol, MPI_UNSIGNED_CHAR, 0, 10, MPI_COMM_WORLD, &status);
         }
+
+        // si el reparto tiene varias filas de bloque, recibir el de arriba
+        if(filasbase > 0){
+            MPI_Recv(m_local[0], ncol, MPI_UNSIGNED_CHAR, 0, 16, MPI_COMM_WORLD, &status);
+        }
+
+        // si ademas no soy el ultimo rango, recibir la de abajo
+        if(filasbase > 0 && myrank < nproces-1) MPI_Recv(m_local[primera_local+filas], ncol, MPI_UNSIGNED_CHAR, 0, 15, MPI_COMM_WORLD, &status);
     }
 
-    for(int i = 0 ; i < filas ; i++){
-        m_local[i][0] = m_local[i][4];
-        m_local[i][1] = m_local[i][3];
-        m_local[i][ncol+2] = m_local[i][ncol];
-        m_local[i][ncol+3] = m_local[i][ncol-1];
-    }
-    
 
-    for(int i = 0 ; i < filas ; i++){
-        int sum = 0;
-        unsigned char izq2 = m_local[i][0];
-        unsigned char izq1 = m_local[i][1];
-        for(int j = 2 ; j < ncol + 2 ; j++){
-            unsigned char centro = m_local[i][j];
-            //[1, 4, 6, 4, 1]
-            sum = 1 * izq2 + 4 * izq1 + 6*centro + 4 * m_local[i][j+1] + 1 * m_local[i][j+2];
-            m_local[i][j] = sum / 16;
-            izq2 = izq1;
-            izq1 = centro;
+    unsigned char ** m_filtrada =(unsigned char**)malloc(filas*sizeof(unsigned char*));
+    for(int i = 0 ; i < filas ; i++) m_filtrada[i] = (unsigned char*)malloc(ncol*sizeof(unsigned char));
+
+    for(int i = primera_local ; i < primera_local+filas ; i++){
+        int fila_resultado = i-primera_local;
+
+        for(int j = 0; j < ncol; j++){
+            if(i == 0 || i == filas_local-1 || j == 0 || j == ncol-1){
+                m_filtrada[fila_resultado][j] = m_local[i][j];
+            }else{
+
+            int arriba_izq = m_local[i-1][j-1];
+            int arriba_cen = m_local[i-1][j];
+            int arriba_der = m_local[i-1][j+1];
+
+            int izq = m_local[i][j-1];
+            int centro = m_local[i][j];
+            int der = m_local[i][j+1];
+
+            int abajo_izq = m_local[i+1][j-1];
+            int abajo_cen = m_local[i+1][j];
+            int abajo_der = m_local[i+1][j+1];
+
+            int suma = arriba_izq + arriba_cen + arriba_der + izq + centro + der + abajo_izq + abajo_cen + abajo_der;
+            m_filtrada[fila_resultado][j] = suma / 9;
+            }
+
         }
     }
 
@@ -138,17 +195,21 @@ int main(int argc, char* argv[]){
     if(myrank == 0){
         for(int i = 0 ; i < filas ; i++){
             for(int j = 0 ; j < ncol ; j++){
-                m[i][j] = m_local[i][j+2];
+                m[i][j] = m_filtrada[i][j];
             }
         }
 
         int inicio = filas;
 
         for(int i = 1 ; i < nproces ; i++){
-            for(int j = 0 ; j < filasbase ; j++){
+            int cantidad = filasbase;
+            if(i == rango_resto) cantidad += resto;
+
+            for(int j = 0 ; j < cantidad ; j++){
                 MPI_Recv(m[inicio+j], ncol, MPI_UNSIGNED_CHAR, i, 11, MPI_COMM_WORLD, &status);
             }
-            inicio += filasbase;
+
+            inicio += cantidad;
 
         }
 
@@ -158,7 +219,7 @@ int main(int argc, char* argv[]){
 
     }else{
         for(int i = 0 ; i < filas; i++){
-            MPI_Send(&m_local[i][2], ncol, MPI_UNSIGNED_CHAR, 0, 11, MPI_COMM_WORLD);
+            MPI_Send(m_filtrada[i], ncol, MPI_UNSIGNED_CHAR, 0, 11, MPI_COMM_WORLD);
         }
     }
 
@@ -171,6 +232,8 @@ int main(int argc, char* argv[]){
     for(int i = 0 ; i < filas ; i++) free(m_local[i]);
     free(m_local);
 
+    for(int i = 0 ; i < filas ; i++) free(m_filtrada[i]);
+    free(m_filtrada);
 
     MPI_Finalize();
     return 0;
