@@ -10,4 +10,5 @@ Se aplicará un filtrado de media 3x3 (es equivalente a un proceso de convoluci�
 matriz ¿?).
 
 Se filtran TODOS los pixeles aplicando extensión simétrica.
+
 Las imágenes pueden visualizarse con https://www.photopea.com/
