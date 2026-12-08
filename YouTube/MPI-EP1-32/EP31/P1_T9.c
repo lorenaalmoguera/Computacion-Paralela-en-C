@@ -118,7 +118,9 @@ int main(int argc, char* argv[]){
         MPI_Recv(vp, elementos, MPI_DOUBLE, 0, 10, MPI_COMM_WORLD, &status);
     }
 
-    MPI_Bcast(&sendcount, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(sendcount, nproces, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(displ, nproces, MPI_INT, 0, MPI_COMM_WORLD);
+
 
     for(int k = 0 ; k < r ; k++){
         double suma_local = 0.0;
@@ -137,7 +139,7 @@ int main(int argc, char* argv[]){
     }
 
 
-    MPI_Gatherv(vp, elementos, MPI_DOUBLE, v, sendcount, displ, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Gatherv(vp, sendcount[myrank], MPI_DOUBLE, v, sendcount, displ, MPI_DOUBLE, 0, MPI_COMM_WORLD);
 
     if(myrank == 0){
         for(int i = 0 ; i < N ; i++){
@@ -149,7 +151,7 @@ int main(int argc, char* argv[]){
         for(int i = 0 ; i < N ; i++) fwrite(v+i, sizeof(double), 1, f2);
         fclose(f2);
     }
-    
+
     free(v);
     free(vp);
     free(sendcount);
