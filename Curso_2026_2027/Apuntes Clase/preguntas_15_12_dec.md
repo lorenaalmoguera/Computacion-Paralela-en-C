@@ -16,3 +16,12 @@ La diferencia en los procesos de consistencia de memoria.
 * trazas
 * si yo te pregunto que significa runtime
 * nos tocará elegir entre estátic y dinámic lo mas seguro.
+
+
+si nos preguntan
+
+`dim3 dimGrid(8,2) = 16 bloques`
+`dim3 dimBlock(8,4,2) =`
+
+
+a
