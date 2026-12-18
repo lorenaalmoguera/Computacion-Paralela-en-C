@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+YouTube/OpenMP_32_32_35/EP32/TeoriaOpenMP.pdf filter=lfs diff=lfs merge=lfs -text
+YouTube/OpenMP_32_32_35/EP33/TeoriaOpenMP.pdf filter=lfs diff=lfs merge=lfs -text
