@@ -23,11 +23,10 @@ int main(void)
 
     // parallel forma el equipo y for reparte las ocho iteraciones.
     // static, 1 asigna una iteración por turno. El índice i es privado.
-    #pragma omp parallel for num_threads(4) default(none) shared(hilo) schedule(static, 1)
+    #pragma omp parallel for num_threads(4) default(none) shared(hilo) schedule(static, 2)
     for (int i = 0; i < 8; i++) {
         hilo[i] = omp_get_thread_num();
     }
-
     printf("Hilos =");
     for (int i = 0; i < 8; i++) {
         printf(" %d", hilo[i]);
