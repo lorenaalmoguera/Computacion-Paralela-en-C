@@ -4,27 +4,28 @@
  *
  * firstprivate inicializa la copia de base de cada hilo. lastprivate devuelve el valor de la iteración 7 aunque otra termine más tarde. Con bloques de dos y cuatro hilos, el hilo 3 procesa los índices 6 y 7.
  *
- * main es el punto de entrada. return 0 indica que el programa ha terminado.
- * printf (stdio.h) muestra texto y sustituye cada %d por un entero.
- * omp_get_thread_num() devuelve el identificador del hilo en el equipo, desde 0.
- * #pragma omp introduce una directiva del compilador.
- * num_threads(4) solicita cuatro hilos. default(none) exige indicar cómo
- * se comparten los datos cuyo tratamiento no está predeterminado.
  */
 #include <stdio.h>
 #include <omp.h>
 
 
-// Toda la lógica del ejercicio se ejecuta en main.
 int main(void)
 {
+    // Partimos de 10 y guardaremos en ultimo el resultado de la última iteración.
     int base = 10, ultimo;
-    // Cada hilo recibe base = 10. Se conserva el resultado del índice 7.
+
+    // Con firstprivate, cada hilo recibe una copia de base que empieza en 10.
+    // schedule(static, 2) reparte los índices por turnos en bloques de dos.
+    // lastprivate conserva el resultado de i = 7, aunque otra iteración termine después.
     #pragma omp parallel for num_threads(4) default(none) firstprivate(base) lastprivate(ultimo) schedule(static, 2)
     for (int i = 0; i < 8; i++) {
+
+        // Cada hilo calcula e imprime el resultado de la iteración que le toca.
         ultimo = base + i;
         printf("Hilo %d, i = %d, valor = %d\n", omp_get_thread_num(), i, ultimo);
     }
+
+    // Fuera del bucle obtenemos 17 porque la última iteración calcula 10 + 7.
     printf("Ultimo = %d\n", ultimo);
     return 0;
 }
