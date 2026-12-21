@@ -5,7 +5,7 @@ int main(void)
 {
     int hilo[13];
 
-    #pragma omp parallel for num_threads(4) default(none) shared(hilo) schedule(static, 3)
+    #pragma omp parallel for num_threads(6) default(none) shared(hilo) schedule(static, 3)
     for (int i = 0; i < 12; i++) {
         hilo[i] = omp_get_thread_num();
     }
