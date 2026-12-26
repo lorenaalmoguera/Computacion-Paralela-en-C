@@ -43,7 +43,7 @@ int main(int argc, char* argv[]){
         #pragma omp master
         {
             FILE *f2 = fopen("resultado_auto.raw", "wb");
-            for(int i = 0 ; i < n ; i++) fwrite(m[i], sizeof(unsigned char), n, f2);
+            for(int i = 0 ; i < n ; i++) fwrite(resultado[i], sizeof(unsigned char), n, f2);
             fclose(f2);
         }
     }
