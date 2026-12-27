@@ -1,0 +1,162 @@
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+#include <omp.h>
+
+
+int main(int argc, char* argv[]){
+
+    int nhilos = atoi(argv[1]);
+    int n = 512;
+
+    unsigned char ** O = (unsigned char**)malloc(n*sizeof(unsigned char*));
+    unsigned char ** M = (unsigned char**)malloc(n*sizeof(unsigned char*));
+    unsigned char ** P = (unsigned char**)malloc(n*sizeof(unsigned char*));
+
+    for(int i = 0 ; i < n ; i++){
+        O[i] = (unsigned char*)malloc(n*sizeof(unsigned char));
+        M[i] = (unsigned char*)malloc(n*sizeof(unsigned char));
+        P[i] = (unsigned char*)malloc(n*sizeof(unsigned char));
+    }
+
+    double mpond = 1.0 / 16.0;
+    double marim = 1.0 / 9.0;
+
+    int nfilas = n / nhilos;
+
+    #pragma omp parallel num_threads(nhilos) default(none) shared(nhilos, n, O, M, P, nfilas, mpond, marim)
+    {
+        #pragma omp master
+        {
+            FILE * f = fopen("lena512x512.raw", "rb");
+            for(int i = 0 ; i < n ; i++){
+                fread(O[i], sizeof(unsigned char), n, f);
+            }
+            fclose(f);
+        }
+        #pragma omp barrier
+
+
+        #pragma omp for schedule(static, nfilas)
+        for(int i = 0 ; i < n ; i++){
+            for(int j = 0 ; j < n ; j++){
+                if(i == 0 || j == 0 || i == n-1 || j == n-1){
+                    P[i][j] = O[i][j];
+                    M[i][j] = O[i][j];
+                }else{
+                    P[i][j] = mpond * (1*O[i-1][j-1]+2*O[i-1][j]+O[i-1][j+1]
+                    + 2*O[i][j-1]+4*O[i][j]+2*O[i][j+1]
+                    + 1*O[i+1][j-1] + 2*O[i+1][j]+1*O[i+1][j+1]);
+
+                    M[i][j] = marim * (O[i-1][j-1]+O[i-1][j]+O[i-1][j+1]
+                    +O[i][j-1]+O[i][j]+O[i][j+1]
+                    +O[i+1][j-1]+O[i+1][j]+O[i+1][j+1]);
+                }
+            }
+        }
+    }
+
+    int * hist_O = (int*)malloc(256*sizeof(int));
+    int * hist_M = (int*)malloc(256*sizeof(int));
+    int * hist_P = (int*)malloc(256*sizeof(int));
+
+    for(int i = 0 ; i < 256 ; i++){
+        hist_O[i] = 0;
+        hist_M[i] = 0;
+        hist_P[i] = 0;
+    }
+
+    int * local_O;
+    int * local_M;
+    int * local_P;
+
+    double Dp = 0.0;
+    double Dm = 0.0;
+
+    #pragma omp parallel num_threads(nhilos) default(none) shared(nfilas, n, O, M, P, nhilos, Dp, Dm, hist_O, hist_P, hist_M) private(local_O, local_M, local_P)
+    {
+        local_O = (int*)malloc(256*sizeof(int));
+        local_P = (int*)malloc(256*sizeof(int));
+        local_M = (int*)malloc(256*sizeof(int));
+
+        int id = omp_get_thread_num();
+        int inicio = id*nfilas;
+        int fin = inicio + nfilas;
+        if(id == nhilos-1){
+            fin = n;
+        }
+
+
+        for(int i = 0; i < 256 ; i++){
+            local_O[i] = 0;
+            local_M[i] = 0;
+            local_P[i] = 0;
+        }
+
+        for(int i = inicio ; i < fin ; i++){
+            for(int j = 0 ; j < n ; j++){
+                local_O[O[i][j]]++;
+                local_M[M[i][j]]++;
+                local_P[P[i][j]]++;
+            }
+        }
+
+        #pragma omp critical
+        {
+            for(int i = 0 ; i < 256 ; i++){
+                hist_O[i] += local_O[i];
+                hist_M[i] += local_M[i];
+                hist_P[i] += local_P[i];
+            }
+        }
+
+        #pragma omp barrier
+
+        #pragma omp for schedule(static) reduction(+:Dp, Dm)
+        for(int i = 0 ; i < 256 ; i++){
+            double dif_P = hist_O[i] - hist_P[i];
+            double dif_M = hist_O[i] - hist_M[i];
+
+            Dp += dif_P * dif_P;
+            Dm += dif_M * dif_M;
+        }
+
+        #pragma omp single
+        {
+            Dm = sqrt(Dm);
+            Dp = sqrt(Dp);
+
+            printf("Distancia media ponderada : %.2f \n", Dp);
+            printf("Distancia media aritmetica : %.2f \n", Dm);
+
+            if(Dp > Dm){
+                printf("La media ponderada produce mayor diferencia\n");
+            }else if(Dp < Dm){
+                printf("La media aritmetica produce mayor diferencia\n");
+            }else{
+                printf("Ambos filtrados porducen la misma distancia\n");
+            }
+        }
+
+
+        free(local_M);
+        free(local_P);
+        free(local_O);
+    }
+
+
+    for(int i = 0 ; i < n ; i++){
+        free(O[i]);
+        free(M[i]);
+        free(P[i]);
+    }
+
+    free(O);
+    free(M);
+    free(P);
+    free(hist_O);
+    free(hist_M);
+    free(hist_P);
+
+    return 0;
+}
