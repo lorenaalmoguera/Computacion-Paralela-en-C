@@ -9,7 +9,6 @@ int main(int argc, char* argv[]){
     int r = atoi(argv[4]);
 
     double *x = (double*)malloc(N*sizeof(double));
-    double *x_f = (double*)malloc(N*sizeof(double));
 
     double marim = 0;
 
@@ -28,7 +27,7 @@ int main(int argc, char* argv[]){
         displ[i] = displ[i-1] + sendcount[i-1];
     }
 
-    #pragma omp parallel num_threads(nhilos) shared(nhilos, N, w, x, x_f, r, marim, elementos, sendcount, displ, sumas)
+    #pragma omp parallel num_threads(nhilos) shared(nhilos, N, w, x, r, marim, elementos, sendcount, displ, sumas)
     {
         #pragma omp master
         {
@@ -65,18 +64,13 @@ int main(int argc, char* argv[]){
             }
             
             for(int i = inicio ; i < fin ; i++){
-                x_f[i] = (1-w)*x[i] + w*(marim-x[i]);
-            }
-
-            for(int i = inicio ; i < fin ; i++){
-                x[i] = x_f[i];
+                x[i] = (1-w)*x[i] + w*(marim-x[i]);
             }
             
         }
     }
 
     free(x);
-    free(x_f);
     free(displ);
     free(sendcount);
     free(sumas);

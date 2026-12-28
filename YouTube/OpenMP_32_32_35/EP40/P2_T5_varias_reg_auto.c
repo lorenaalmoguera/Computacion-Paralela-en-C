@@ -8,7 +8,6 @@ int main(int argc, char* argv[]){
     double w = atof(argv[3]);
     int r = atoi(argv[4]);
     double * x = (double*)malloc(N*sizeof(double));
-    double * x_f = (double*)malloc(N*sizeof(double));
     double marim = 0;
 
     FILE *f = fopen("vector.bin", "rb");
@@ -31,21 +30,15 @@ int main(int argc, char* argv[]){
         marim = marim / N;
 
         // Segunda región: transformar el vector y preparar la siguiente iteración.
-        #pragma omp parallel num_threads(nhilos) default(none) shared(x, x_f, N, w, marim, elementos)
+        #pragma omp parallel num_threads(nhilos) default(none) shared(x, N, w, marim, elementos)
         {
             #pragma omp for schedule(static, elementos)
             for(int i = 0 ; i < N ; i++){
-                x_f[i] = (1-w)*x[i] + w*(marim-x[i]);
-            }
-
-            #pragma omp for schedule(static, elementos)
-            for(int i = 0 ; i < N ; i++){
-                x[i] = x_f[i];
+                x[i] = (1-w)*x[i] + w*(marim-x[i]);
             }
         }
     }
 
     free(x);
-    free(x_f);
     return 0;
 }
