@@ -18,11 +18,22 @@ int main(int argc, char* argv[]){
         m[i] = (float*)malloc(n*sizeof(float));
     }
     float * maximos = (float*)malloc(r*sizeof(float));
+    float * maximos_locales = (float*)malloc(nhilos*sizeof(float));
+    int * displ = (int*)malloc(nhilos*sizeof(int));
+    int * sendcount = (int*)malloc(nhilos*sizeof(int));
+
     float maximo_global = 0;
+    float maximo_local;
 
     int elementos = n / nhilos;
-
-    #pragma omp parallel num_threads(nhilos) default(none) shared(nhilos, n, r, maximos, x, x_f, m, maximo_global, elementos) private(suma_local)
+    int resto = n % nhilos;
+    sendcount[0] = elementos + resto;
+    displ[0] = 0;
+    for(int i = 1 ; i < nhilos ; i++){
+        sendcount[i] = elementos;
+        displ[i] = sendcount[i-1] + displ[i-1];
+    }
+    #pragma omp parallel num_threads(nhilos) default(none) shared(nhilos, sendcount, displ, n, r, maximos, maximos_locales, x, x_f, m, maximo_global, elementos) private(suma_local, maximo_local)
     {
         #pragma omp master
         {
@@ -35,12 +46,14 @@ int main(int argc, char* argv[]){
         }
         #pragma omp barrier
 
-        //int id = omp_get_thread_num();
-    
+        int id = omp_get_thread_num();
+        
 
         for(int k = 0 ; k < r ; k++){
-            #pragma omp for schedule(static, elementos)
-            for(int i = 0 ; i < n ; i++){
+            int inicio = displ[id];
+            int fin = displ[id] + sendcount[id];
+
+            for(int i = inicio ; i < fin ; i++){
                 if(x[i] < 0){
                     x_f[i] = -x[i];
                 }else{
@@ -48,27 +61,29 @@ int main(int argc, char* argv[]){
                 }
             }
 
+            maximo_local = 0;
+            for(int i = inicio; i < fin ; i++){
+                if(x_f[i] > maximo_local){
+                    maximo_local = x_f[i];
+                }
+            }
+            
+            maximos_locales[id] = maximo_local;
+
+            #pragma omp barrier
 
             #pragma omp single
             {
                 maximo_global = 0;
-            }
-
-            #pragma omp for schedule(static, elementos) reduction(max:maximo_global)
-            for(int i = 0; i < n ; i++){
-                if(x_f[i] > maximo_global){
-                    maximo_global = x_f[i];
+                for(int i = 0 ; i < nhilos ; i++){
+                    if(maximos_locales[i] > maximo_global){
+                        maximo_global = maximos_locales[i];
+                    }
                 }
-            }
-
-            #pragma omp single nowait
-            {
                 maximos[k] = maximo_global;
             }
-
-            #pragma omp for schedule(static, elementos)
                 
-            for(int i = 0 ; i < n ; i++){
+            for(int i = inicio ; i < fin ; i++){
                 suma_local = 0;
                 for(int j = 0 ; j < n ; j++){
                     suma_local += m[i][j] * x[j];
@@ -76,9 +91,9 @@ int main(int argc, char* argv[]){
                 x_f[i] = suma_local / maximo_global;
             }
 
+            #pragma omp barrier
 
-            #pragma omp for schedule(static, elementos)
-            for(int i = 0 ; i < n ; i++){
+            for(int i = inicio ; i < fin ; i++){
                 x[i] = x_f[i];
             }
         }
@@ -104,6 +119,9 @@ int main(int argc, char* argv[]){
         free(x);
         free(x_f);
         free(maximos);
+        free(maximos_locales);
+        free(displ);
+        free(sendcount);
 
     return 0;
 }
