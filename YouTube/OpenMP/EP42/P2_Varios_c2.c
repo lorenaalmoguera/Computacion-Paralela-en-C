@@ -68,7 +68,7 @@ int main(int arc, char* argv[]){
     }
 
     /**
-    * Calcular el mayor valor negativo y almacenarlo en memoria sina utomatizadores
+    * Calcular el mayor valor negativo y almacenarlo en memoria sin automatizadores
     */
     #pragma omp parallel num_threads(nhilos) default(none) shared(matriz_or, vneg, N, displ, sendcount) private(neg)
     {

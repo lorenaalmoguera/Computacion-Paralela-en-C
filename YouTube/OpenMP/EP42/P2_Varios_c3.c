@@ -16,6 +16,11 @@ int main(int argc, char* argv[]){
 
     if(nhilos < 1 || nhilos > 12){
         printf("Número de hilos incorrecto\n");
+        free(v1);
+        free(v2);
+        free(v3);
+        free(v3auto);
+        free(v3man);
         return -1;
     }  
 
